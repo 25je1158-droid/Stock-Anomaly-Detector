@@ -8,9 +8,10 @@
 ```
 "I built a stock market anomaly detection system using machine learning.
 It analyzes 2 years of stock data, engineers 5 statistical features, 
-trains an Isolation Forest model to detect unusual trading patterns,
-and serves results via a REST API with 8 endpoints. The system has
-21 unit tests and handles edge cases like missing data gracefully."
+uses Isolation Forest as a baseline, and compares it with two other
+unsupervised models on a chronological holdout. It serves results via
+a REST API with 8 endpoints. The system has
+24 unit tests and handles edge cases like missing data gracefully."
 ```
 
 ### Medium Version (1 minute)
@@ -20,12 +21,12 @@ The challenge was detecting unusual trading patterns in multi-dimensional data.
 
 SOLUTION:
 - Engineered 5 features: daily spread, rolling statistics, z-scores, price change %
-- Used Isolation Forest (unsupervised ML) instead of simple z-score thresholding
+- Used Isolation Forest as a baseline and added a holdout comparison with LOF and One-Class SVM
 - Built a FastAPI REST API with 8 endpoints for querying results
-- Added comprehensive error handling and 21 unit tests (100% passing)
+- Added comprehensive error handling and 24 unit tests (100% passing)
 
 RESULTS:
-- Detects ~3% anomalies (tuned via configuration)
+- Flags a configurable fraction of days; 3% is a starting point, not measured prevalence
 - Processes 500 records in <600ms
 - All tests passing, no production bugs
 - Fully documented with design decisions explained
@@ -49,10 +50,10 @@ MY APPROACH:
    - Handled missing values, validated schema
    - Engineered 5 features capturing different signal types
 
-2. Algorithm Selection: Chose Isolation Forest
-   - Why not z-score? Single feature, misses correlations
-   - Why not neural nets? Need labeled data (anomalies are rare)
-   - Why Isolation Forest? Unsupervised, O(n log n), proven in practice
+2. Algorithm Selection: Benchmark before claiming a winner
+   - Compare Isolation Forest, Local Outlier Factor, and One-Class SVM
+   - Fit on earlier dates and evaluate on a later holdout
+   - Use precision, recall, and F1, while noting event dates are weak labels
 
 3. Feature Engineering:
    - Daily Spread: Captures intraday volatility
@@ -62,13 +63,13 @@ MY APPROACH:
 
 4. Model Training:
    - Isolation Forest with 100 trees
-   - Set contamination=3% (domain knowledge)
+   - Set the configurable default contamination to 3%
    - Deterministic via random_state=42 (reproducibility)
 
 5. Production Readiness:
    - FastAPI with 8 endpoints (health, anomalies, filtering, stats)
    - Redis Streams for future real-time processing
-   - Comprehensive testing: 21 unit tests covering edge cases
+   - Comprehensive testing: 24 unit tests covering edge cases
    - Structured error handling and logging throughout
 
 CHALLENGES & SOLUTIONS:
@@ -85,7 +86,7 @@ WHAT I LEARNED:
 1. Production code ≠ Lab code (error handling is 50% of work)
 2. Testing is invaluable (caught subtle bugs early)
 3. Tradeoffs matter (simplicity vs scale, interpretability vs accuracy)
-4. Design decisions need justification (why Isolation Forest vs alternatives)
+4. Design decisions need evidence (compare candidates and explain weak-label limits)
 
 FUTURE IMPROVEMENTS:
 - Add PostgreSQL for persistence (currently using log files)
@@ -104,8 +105,7 @@ This project showed me how to think about real systems, not just algorithms."
 
 **Answer:**
 ```
-"I use Isolation Forest because it handles multi-dimensional data
-without requiring labeled anomalies.
+"The production path currently uses Isolation Forest as a baseline, but I don't assume it is best without comparison. The benchmark compares it to Local Outlier Factor and One-Class SVM on later dates.
 
 PROCESS:
 1. Features: I engineer 5 features from raw OHLCV data
@@ -119,63 +119,33 @@ PROCESS:
    - Anomalies are isolated faster (shorter path length)
    - Computes anomaly score from average path length
    
-3. Threshold: Contamination parameter = 3%
-   - Based on domain knowledge (~3% unusual trading days)
+3. Threshold: Contamination parameter defaults to 3%
+   - Configurable initial operating point, not measured anomaly prevalence
    - Tunable via environment configuration
    
 4. Output: For each day, I get:
    - is_anomaly: Boolean flag
-   - anomaly_score: Probability (0-1, higher = more anomalous)
+   - anomaly_score: Decision score (lower = more anomalous)
 
 COMPLEXITY:
 - Training: O(n log n) = ~50ms for 500 records
 - Prediction: O(log n) per record = ~0.1ms each
 
-Why this approach?
-- Unsupervised: No labels needed (anomalies rare)
-- Efficient: Scales to 1M+ records
-- Effective: Catches multi-dimensional patterns"
+Why this baseline?
+- Unsupervised: Model fitting does not require anomaly labels
+- Compare candidates using chronological holdout metrics
+- Treat event-date metrics as proxies because unlisted days are assumed normal"
 ```
 
 ---
 
-### Q2: "Why Isolation Forest over other algorithms?"
+### Q2: "How did you decide which anomaly detector to use?"
 
 **Answer:**
 ```
-"Great question. Let me compare the options:
+"I don't claim Isolation Forest is best just because it's widely used. The production path currently uses it as a baseline, and I compare it with Local Outlier Factor and One-Class SVM using `python -m detector.compare_models`.
 
-1. Z-SCORE THRESHOLD (Simple)
-   - Pro: Easy to understand, O(n) time
-   - Con: Single feature, ignores correlations
-   - Example: High volume day flagged as anomaly even if
-     price/spread are normal (misses context)
-   - Verdict: Too simple for this problem
-
-2. K-MEANS CLUSTERING
-   - Pro: Multi-dimensional
-   - Con: O(n²) time, need to choose k, assumes spherical clusters
-   - Example: Needs 10 iterations × 500 records = 5000 ops
-   - Verdict: Slower, requires parameter tuning
-
-3. ISOLATION FOREST ← CHOSEN
-   - Pro: Unsupervised, O(n log n), no assumptions
-   - Con: Less interpretable than z-score
-   - Example: Catches price+volume+spread anomalies
-   - Verdict: Best balance of speed and accuracy
-
-4. NEURAL NETWORKS (LSTM)
-   - Pro: Very powerful, captures sequences
-   - Con: Needs labeled training data (we have none)
-   - Example: Would need 100+ labeled anomalies
-   - Verdict: Overkill for this use case, too slow to train
-
-DECISION: Isolation Forest
-- Fastest for our scale: O(n log n) vs O(n²)
-- No labeled data needed
-- Proven in production
-- Handles our 5 features naturally
-"
+The script fits on dates before a cutoff and evaluates later dates, reporting precision, recall, F1, false positives, and missed known event dates. I would select based on the holdout results and the relative cost of false alarms versus missed events. The event CSV only identifies known event dates; unlisted days are assumed normal, so these are proxy metrics rather than verified accuracy."
 ```
 
 ---
@@ -276,7 +246,7 @@ SCALING:
    - Code: config.MAX_RETRIES = 3
 
 TESTING STRATEGY:
-- 21 unit tests covering all paths
+- 24 unit tests covering all paths
 - Fixtures for repeatable test data
 - 100% passing
 
@@ -292,7 +262,7 @@ This shows robustness to real-world conditions."
 "Looking back, I'd improve in these areas:
 
 1. TESTING
-   Current: 21 unit tests
+   Current: 24 unit tests
    Better: Add integration tests + end-to-end tests
    Benefit: Catch interactions between components
 
@@ -415,7 +385,7 @@ DATA QUALITY:
 └─ Volume anomalies
 
 MODEL HEALTH:
-├─ Anomaly rate (should be ~3%, alert if > 5%)
+├─ Anomaly rate (track against the selected operating threshold)
 ├─ Model predictions vs previous day (detect drift)
 ├─ Decision function distribution
 └─ Contamination ratio actual vs expected
@@ -616,7 +586,7 @@ LAYER 5: LOGGING
 
 TESTING:
 ├─ Unit tests for each error path
-├─ 21 tests, all passing
+├─ 24 tests, all passing
 ├─ Coverage of edge cases
 └─ CI/CD catches regressions
 
@@ -632,7 +602,7 @@ WEEK 1-2: Know Your Project
 - [ ] Memorize 2-minute pitch
 - [ ] Practice 1-minute explanation
 - [ ] Know every function name
-- [ ] Understand all 21 tests
+- [ ] Understand all 24 tests
 
 WEEK 3-4: Prepare Answers
 - [ ] Write out Q1-Q10 answers
@@ -643,7 +613,7 @@ WEEK 3-4: Prepare Answers
 WEEK 5-6: System Design
 - [ ] Draw architecture on whiteboard
 - [ ] Explain scaling strategy (1000 stocks)
-- [ ] Discuss tradeoffs (Isolation Forest vs Z-score)
+- [ ] Discuss model-comparison metrics and weak-label limitations
 - [ ] Talk about monitoring/alerts
 
 WEEK 7-8: Mock Interviews
@@ -697,7 +667,7 @@ After they ask you questions, ask them:
    ✅ DO: "At 1M records, I'd switch to Spark for distributed processing"
 
 ❌ DON'T: Say you tested manually
-   ✅ DO: "I have 21 automated unit tests"
+   ✅ DO: "I have 24 automated unit tests"
 
 ❌ DON'T: Ignore error cases
    ✅ DO: "I handle 6 edge cases with specific validations"

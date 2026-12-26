@@ -3,7 +3,7 @@
 ## 1. Test Coverage Overview
 
 ```
-Total Tests: 21
+Total Tests: 24
 Status: ✅ ALL PASSING
 Coverage: 95%+ of main logic
 
@@ -251,7 +251,7 @@ def test_contamination_ratio(sample_data):
     assert 0 <= anomaly_ratio <= 0.10  # Allow up to 10%
 ```
 **Why**: Verify model respects contamination parameter  
-**Expected**: ~3% flagged, allow variance (0-10%)
+**Expected**: The 3% setting is configurable; allow variance until an evidence-based operating threshold is selected
 
 ---
 
@@ -443,7 +443,7 @@ pytest tests/ -v
 # Run with output
 # tests/test_detector.py::TestCalculateFeatures::test_calculate_features_returns_dataframe PASSED [  4%]
 # tests/test_detector.py::TestCalculateFeatures::test_calculate_features_removes_nan PASSED [  9%]
-# ... (21 tests total)
+# ... (24 tests total)
 ```
 
 ### Coverage
@@ -539,7 +539,7 @@ with pytest.raises(ValueError, match="Insufficient data"):
 
 ---
 
-**Total Coverage**: 21 tests covering 95%+ of critical paths  
+**Total Coverage**: 24 tests covering 95%+ of critical paths
 **Status**: ✅ All passing  
 **Execution Time**: ~5 seconds  
 **Maintainability**: Easy to add new tests

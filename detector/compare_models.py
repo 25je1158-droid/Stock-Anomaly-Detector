@@ -1,106 +1,210 @@
-import pandas as pd
+"""Compare unsupervised anomaly detectors against known event dates."""
+import argparse
+from pathlib import Path
+import sys
+
 import numpy as np
+import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
-from datetime import datetime
-import sys
-import os
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import OneClassSVM
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from data.fetcher import fetch_historical_data
-from detector.anomaly import calculate_features
+ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT_DIR))
 
-def load_known_events(csv_path: str) -> pd.DataFrame:
-    events = pd.read_csv(csv_path)
-    events['date'] = pd.to_datetime(events['date']).dt.tz_localize(None)
-    return events
+FEATURE_COLUMNS = ["daily_spread", "z_score", "Volume", "price_change_pct"]
+DEFAULT_SPLIT_DATE = "2025-01-01"
 
-def build_sample(df: pd.DataFrame, known_dates: list, n_random: int = 34) -> pd.DataFrame:
-    df.index = df.index.tz_localize(None)
-    known_rows = df[df.index.normalize().isin(known_dates)]
-    remaining = df[~df.index.normalize().isin(known_dates)]
-    random_rows = remaining.sample(n=min(n_random, len(remaining)), random_state=42)
-    sample = pd.concat([known_rows, random_rows]).sort_index()
-    return sample
 
-def zscore_detect(df: pd.DataFrame, threshold: float = 2.0) -> pd.Series:
-    return (abs(df['z_score']) > threshold) | (abs(df['price_change_pct']) > threshold)
+def load_known_events(csv_path: Path) -> pd.DatetimeIndex:
+    """Load unique event dates as timezone-naive calendar dates."""
+    events = pd.read_csv(csv_path, parse_dates=["date"])
+    dates = pd.DatetimeIndex(events["date"])
+    if dates.tz is not None:
+        dates = dates.tz_localize(None)
+    return dates.normalize().unique()
 
-def lof_detect(df: pd.DataFrame) -> pd.Series:
-    features = df[['daily_spread', 'z_score', 'Volume', 'price_change_pct']]
-    lof = LocalOutlierFactor(n_neighbors=5, contamination=0.03)
-    preds = lof.fit_predict(features)
-    return pd.Series(preds == -1, index=df.index)
 
-def isolation_forest_detect(df: pd.DataFrame) -> pd.Series:
-    features = df[['daily_spread', 'z_score', 'Volume', 'price_change_pct']]
-    model = IsolationForest(contamination=0.03, random_state=42)
-    preds = model.fit_predict(features)
-    return pd.Series(preds == -1, index=df.index)
+def _naive_index(index: pd.Index) -> pd.DatetimeIndex:
+    dates = pd.DatetimeIndex(pd.to_datetime(index))
+    if dates.tz is not None:
+        dates = dates.tz_localize(None)
+    return dates
 
-def evaluate_models(sample: pd.DataFrame, known_dates: list):
-    sample.index = sample.index.tz_localize(None) if sample.index.tzinfo else sample.index
 
-    zscore_flags = zscore_detect(sample)
-    lof_flags = lof_detect(sample)
-    if_flags = isolation_forest_detect(sample)
+def _candidate_models(train_size: int, contamination: float) -> dict:
+    return {
+        "Isolation Forest": make_pipeline(
+            StandardScaler(),
+            IsolationForest(
+                contamination=contamination,
+                random_state=42,
+                n_estimators=100,
+            ),
+        ),
+        "Local Outlier Factor": make_pipeline(
+            StandardScaler(),
+            LocalOutlierFactor(
+                n_neighbors=min(20, train_size - 1),
+                contamination=contamination,
+                novelty=True,
+            ),
+        ),
+        "One-Class SVM": make_pipeline(
+            StandardScaler(),
+            OneClassSVM(nu=contamination, kernel="rbf", gamma="scale"),
+        ),
+    }
 
-    print("\n" + "="*60)
-    print("MODEL COMPARISON REPORT")
-    print("="*60)
-    print(f"Sample size: {len(sample)} trading days")
-    print(f"Known anomaly events: {len(known_dates)}")
-    print("="*60)
 
-    results = {}
-    for name, flags in [("Z-Score", zscore_flags), ("LOF", lof_flags), ("Isolation Forest", if_flags)]:
-        detected = []
-        missed = []
-        for date in known_dates:
-            date = pd.Timestamp(date).normalize()
-            match = sample[sample.index.normalize() == date]
-            if not match.empty and flags[match.index[0]]:
-                detected.append(date)
-            else:
-                missed.append(date)
-        recall = len(detected) / len(known_dates) * 100
-        results[name] = {
-            'detected': len(detected),
-            'missed': len(missed),
-            'recall': recall,
-            'total_flagged': flags.sum()
-        }
-        print(f"\n{name}:")
-        print(f"  Known events detected : {len(detected)}/{len(known_dates)} ({recall:.1f}% recall)")
-        print(f"  Total flags in sample : {flags.sum()}")
-        print(f"  Missed events         : {[str(d.date()) for d in missed]}")
+def _metrics(flags: pd.Series, known_dates: pd.DatetimeIndex) -> dict:
+    """Calculate day-level metrics, treating unlisted dates as normal."""
+    dates = _naive_index(flags.index).normalize()
+    event_dates = pd.DatetimeIndex(known_dates).normalize().unique()
+    actual = pd.Series(dates.isin(event_dates), index=flags.index)
 
-    print("\n" + "="*60)
-    winner = max(results, key=lambda x: results[x]['recall'])
-    print(f"WINNER: {winner} with {results[winner]['recall']:.1f}% recall on known events")
-    print(f"Selected for full dataset analysis.")
-    print("="*60)
-    return winner
+    true_positives = int((flags & actual).sum())
+    false_positives = int((flags & ~actual).sum())
+    false_negatives = int((~flags & actual).sum())
+    precision = true_positives / (true_positives + false_positives) if true_positives + false_positives else 0.0
+    recall = true_positives / (true_positives + false_negatives) if true_positives + false_negatives else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+
+    return {
+        "known_events": int(actual.sum()),
+        "detected_events": true_positives,
+        "false_positives": false_positives,
+        "missed_events": false_negatives,
+        "precision": precision,
+        "recall": recall,
+        "f1": f1,
+        "flagged_days": int(flags.sum()),
+    }
+
+
+def compare_models(
+    features: pd.DataFrame,
+    known_dates: pd.DatetimeIndex,
+    split_date: str = DEFAULT_SPLIT_DATE,
+    contamination: float = 0.03,
+) -> pd.DataFrame:
+    """Fit on dates before split_date and compare predictions after it."""
+    if not 0 < contamination <= 0.5:
+        raise ValueError("contamination must be greater than 0 and at most 0.5")
+    missing = [column for column in FEATURE_COLUMNS if column not in features]
+    if missing:
+        raise ValueError(f"Missing model features: {missing}")
+
+    features = features.copy()
+    features.index = _naive_index(features.index)
+    if not features.index.is_monotonic_increasing:
+        features = features.sort_index()
+    values = features[FEATURE_COLUMNS]
+    if not np.isfinite(values.to_numpy()).all():
+        raise ValueError("Model features must contain only finite values")
+
+    split = pd.Timestamp(split_date)
+    train = features.loc[features.index < split, FEATURE_COLUMNS]
+    test = features.loc[features.index >= split, FEATURE_COLUMNS]
+    if len(train) < 3 or test.empty:
+        raise ValueError("Need at least 3 training rows and 1 holdout row")
+
+    known_dates = pd.DatetimeIndex(known_dates)
+    if known_dates.tz is not None:
+        known_dates = known_dates.tz_localize(None)
+    known_dates = known_dates.normalize().unique()
+    test_dates = test.index.normalize()
+    holdout_events = known_dates[known_dates.isin(test_dates)]
+    if len(holdout_events) == 0:
+        raise ValueError(
+            "No known event dates fall in the holdout period; adjust the split date or data period"
+        )
+
+    results = []
+    for name, model in _candidate_models(len(train), contamination).items():
+        model.fit(train)
+        flags = pd.Series(model.predict(test) == -1, index=test.index)
+        results.append({"model": name, **_metrics(flags, holdout_events)})
+
+    return pd.DataFrame(results).sort_values(
+        ["f1", "precision", "recall"], ascending=False, kind="stable"
+    ).reset_index(drop=True)
+
+
+def main() -> None:
+    from data.fetcher import fetch_historical_data
+    from detector.anomaly import calculate_features
+
+    parser = argparse.ArgumentParser(
+        description="Compare anomaly detectors on a chronological holdout."
+    )
+    parser.add_argument("--ticker", default="AAPL", help="Stock ticker (default: AAPL)")
+    parser.add_argument(
+        "--period",
+        default="5y",
+        help="Yahoo Finance history period (default: 5y, to cover known event dates)",
+    )
+    parser.add_argument(
+        "--split-date",
+        default=DEFAULT_SPLIT_DATE,
+        help=f"First holdout date (default: {DEFAULT_SPLIT_DATE})",
+    )
+    parser.add_argument(
+        "--events",
+        type=Path,
+        default=ROOT_DIR / "data" / "known_events.csv",
+        help="CSV file with a date column containing known event dates",
+    )
+    parser.add_argument(
+        "--contamination",
+        type=float,
+        default=0.03,
+        help="Expected anomaly fraction used by the detectors (default: 0.03)",
+    )
+    args = parser.parse_args()
+
+    raw = fetch_historical_data(args.ticker, period=args.period)
+    features = calculate_features(raw)
+    known_dates = load_known_events(args.events)
+    report = compare_models(
+        features,
+        known_dates,
+        split_date=args.split_date,
+        contamination=args.contamination,
+    )
+
+    print(f"\n{args.ticker.upper()} chronological holdout comparison")
+    print(f"Training dates: before {args.split_date}; holdout: {args.split_date} onward")
+    print(
+        f"Known events represented in holdout: "
+        f"{int(report.iloc[0]['known_events'])}"
+    )
+    print(report.to_string(
+        index=False,
+        formatters={
+            "precision": "{:.3f}".format,
+            "recall": "{:.3f}".format,
+            "f1": "{:.3f}".format,
+        },
+    ))
+    leader = report.iloc[0]
+    if leader["f1"] == 0:
+        print(
+            "\nNo candidate detected a known holdout event (F1=0); "
+            "these results do not support selecting a winner."
+        )
+    else:
+        print(
+            f"\nHighest holdout F1: {leader['model']} "
+            f"(F1={leader['f1']:.3f}; provisional, based on event-date labels)."
+        )
+    print(
+        "Caution: unlisted days are treated as normal, so these are proxy "
+        "metrics, not verified market-anomaly ground truth."
+    )
+
 
 if __name__ == "__main__":
-    print("Fetching data...")
-    df = fetch_historical_data("AAPL", period="2y")
-    df = calculate_features(df)
-
-    print("Loading known events...")
-    events = load_known_events("data/known_events.csv")
-    known_dates = events['date'].tolist()
-
-    print("Building sample dataset...")
-    sample = build_sample(df, known_dates, n_random=34)
-    print(f"Sample built: {len(sample)} rows ({len(events)} known events + random normal days)")
-
-    winner = evaluate_models(sample, known_dates)
-
-    print(f"\nRunning {winner} on full dataset ({len(df)} trading days)...")
-    if winner == "Isolation Forest":
-        from detector.anomaly import train_detector, detect_anomalies, log_anomalies
-        model = train_detector(df)
-        result = detect_anomalies(model, df)
-        log_anomalies(result)
-        print(f"Total anomalies detected: {result['is_anomaly'].sum()} out of {len(df)} trading days")
+    main()

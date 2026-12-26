@@ -84,15 +84,19 @@ Prediction (Per Record):
   Space: O(1) (just traverse path)
 ```
 
-### 1.4 Why Isolation Forest for Stock Anomalies?
+### 1.4 Comparing Candidates Before Selecting One
 
-| Aspect | Isolation Forest | Alternative | Winner |
-|--------|------------------|-------------|--------|
-| **Unsupervised** | ✅ No labels needed | ❌ Need anomaly examples | ✅ IF |
-| **Multi-dimensional** | ✅ Handles correlations | ❌ z-score ignores them | ✅ IF |
-| **Time Complexity** | O(n log n) | O(n²) for clustering | ✅ IF |
-| **Interpretability** | ⚠️ Black box | ✅ Clear rules | ❌ IF |
-| **Scalability** | ✅ Handles 1M+ | ⚠️ Expensive | ✅ IF |
+The production pipeline currently uses Isolation Forest as a baseline. The repository does not assume it is the best detector: `python -m detector.compare_models` compares it with Local Outlier Factor and One-Class SVM on a chronological holdout.
+
+| Candidate | Strength | Tradeoff |
+|-----------|----------|----------|
+| Isolation Forest | Efficient, unsupervised, suitable for mixed-feature outliers | Less interpretable; contamination controls the flagged fraction |
+| Local Outlier Factor | Detects points unusual relative to nearby observations | Neighborhood size matters; novelty mode is needed for holdout predictions |
+| One-Class SVM | Flexible nonlinear boundary | Sensitive to scaling and parameters; `nu` is an upper bound on training outliers |
+
+The benchmark scales features using training data only, fits before the cutoff, and reports precision, recall, F1, false positives, and missed event dates on later data. It ranks by holdout F1 as a consistent starting point; choose a production model based on the relative cost of false alarms and missed events.
+
+Known event dates are weak positive labels, not audited anomaly ground truth. Every other holdout trading day is treated as normal, so the results are comparative proxy metrics rather than proof of accuracy. Re-run the benchmark on fresh data before making or claiming a final selection.
 
 **Real-World Example**:
 ```
@@ -425,7 +429,7 @@ DBSCAN                 | O(n²)           | O(n)  | ⚠️ Medium        | ❌ N
 Neural Network (LSTM)  | O(n * layers)   | O(n)  | ❌ Black box     | ✅ Yes (need labels)
 Random Forest (labeled)| O(n log n)      | O(n)  | ⚠️ Medium        | ✅ Yes
 
-★ Our Choice: Isolation Forest ★
+Current production baseline: Isolation Forest. The comparative benchmark is the evidence-gathering step; do not describe the baseline as the empirically best model until the holdout results support that claim.
 ```
 
 ---
@@ -614,9 +618,9 @@ A: "Three layers of fallback:
 ## 10. Key Takeaways
 
 ```
-1. Algorithm:        Isolation Forest
-   ├─ Why: Unsupervised, O(n log n), handles multi-dim
-   └─ Alternative: Could use z-score (simpler) or LSTM (needs labels)
+1. Algorithm:        Three candidates benchmarked
+   ├─ Isolation Forest, Local Outlier Factor, One-Class SVM
+   └─ Select using chronological holdout metrics and application costs
 
 2. Features:         5 engineered features
    ├─ Spread, Rolling Stats, Z-Score, Price Change %
@@ -632,7 +636,7 @@ A: "Three layers of fallback:
 
 5. Production Ready: Yes
    ├─ Error handling for edge cases
-   ├─ Comprehensive testing (21 tests)
+   ├─ Comprehensive testing (24 tests)
    └─ Monitoring hooks for degradation
 ```
 

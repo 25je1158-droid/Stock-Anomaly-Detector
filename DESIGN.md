@@ -11,7 +11,7 @@
 - Must be production-ready with error handling and monitoring
 
 **Success Metrics**:
-- Detect 3-5% of trading days as anomalies (domain knowledge based)
+- Compare candidate detectors without assuming a measured anomaly prevalence
 - Process historical data in < 1 second
 - Scale to 1000+ stocks
 - 100% uptime for production alerts
@@ -75,24 +75,13 @@
 
 ## 3. Technology Choices & Tradeoffs
 
-### **3.1 Machine Learning: Isolation Forest**
+### **3.1 Machine Learning: Comparing Anomaly Detectors**
 
-**Decision**: Use Isolation Forest over alternatives
+**Current baseline**: Isolation Forest is used by the production detection path, but it has not been established as the best candidate by comparative validation.
 
-**Alternatives Considered**:
-| Approach | Pros | Cons | Choice |
-|----------|------|------|--------|
-| Z-Score Threshold | Simple, fast O(n) | Ignores correlations, misses clusters | ❌ |
-| K-Means Clustering | Multi-dimensional | Requires choosing k, slower O(n²) | ❌ |
-| Isolation Forest | Multi-dim, O(n log n), no labels needed | Less interpretable | ✅ |
-| Neural Networks | Powerful, flexible | Needs labeled data, slow to train | ❌ |
+The comparison command (`python -m detector.compare_models`) evaluates Isolation Forest, Local Outlier Factor, and One-Class SVM. It fits on dates before a configurable cutoff and measures precision, recall, F1, false positives, and missed known event dates on later data. Features are standardized using the training portion only.
 
-**Why Isolation Forest**:
-- **Unsupervised**: No labeled data needed (anomalies are rare)
-- **Multi-dimensional**: Catches correlated anomalies (price + volume + spread)
-- **Efficient**: O(n log n) training, O(log n) per prediction
-- **Robust**: Doesn't assume data distribution (no Gaussian assumption)
-- **Production-ready**: Proven in practice, scikit-learn implementation
+The benchmark ranks by holdout F1 as a summary metric, while exposing precision and recall so the decision can reflect the cost of false alarms versus missed events. The known event list contains only event dates, not verified labels for every trading day; unlisted days are assumed normal. Therefore, results are weak-label proxy evidence, not definitive accuracy claims.
 
 **How it works**:
 1. Randomly select features and split values
@@ -209,7 +198,7 @@ GET /anomalies/stats    # Statistical summary
 
 ### **3.6 Testing: Pytest**
 
-**Decision**: Comprehensive test coverage (21 tests)
+**Decision**: Comprehensive test coverage (24 tests)
 
 **Test Categories**:
 ```
@@ -452,12 +441,12 @@ Failure: High load (1000 concurrent requests)
 Data Quality:
   ├─ Records fetched per day
   ├─ NaN rate (should be < 5%)
-  ├─ Outliers detected (should be ~3%)
+  ├─ Outliers detected according to the configurable contamination setting
   └─ API response time (should be < 500ms)
 
 Model Health:
   ├─ Prediction latency (should be < 10ms)
-  ├─ Anomaly detection rate (should be stable ~3%)
+  ├─ Anomaly detection rate (track against the selected operating threshold)
   ├─ Model drift (compare old vs new predictions)
   └─ Feature distribution changes
 
@@ -567,13 +556,15 @@ TOTAL: ~$400-700/month for production
 
 | Decision | Why | Tradeoff |
 |----------|-----|----------|
-| Isolation Forest | Unsupervised, multi-dim, O(n log n) | Less interpretable |
+| Isolation Forest | Efficient unsupervised baseline | Less interpretable |
+| Local Outlier Factor | Local density-based outlier detection | Neighborhood-sensitive |
+| One-Class SVM | Flexible nonlinear boundary | Sensitive to scaling and parameters |
 | Redis Streams | Persistent, replay-able | Not for massive scale |
 | FastAPI | Type safety, async, auto-docs | Smaller ecosystem |
 | Pandas | Vectorized, industry standard | Memory-intensive for huge datasets |
 | File logging | Simple, no infrastructure | Doesn't scale past 1M records |
 | 20-day window | Balances noise vs regime change | Empirical choice |
-| 3% contamination | Domain knowledge based | May vary by market regime |
+| 3% contamination | Initial configurable operating point | Not a measured anomaly prevalence |
 
 ---
 
@@ -582,8 +573,8 @@ TOTAL: ~$400-700/month for production
 **Q: Why not use a database from the start?**
 A: MVP principle - file logging is simpler to deploy. Easy to migrate to PostgreSQL when needed (~2 hours of work).
 
-**Q: Why Isolation Forest over LSTM neural networks?**
-A: No labeled data, simpler to interpret, faster training, proven to work. Could add LSTM for sequence patterns in future.
+**Q: Why use Isolation Forest?**
+A: It is the current baseline, not a proven winner. Compare it with Local Outlier Factor and One-Class SVM on a chronological holdout, then weigh F1, precision, recall, and the cost of false alarms versus missed events. The event-date labels are proxies, so the result should not be presented as definitive accuracy.
 
 **Q: How do you prevent false positives?**
 A: Tunable contamination rate + domain validation. If 10% flagged in normal market, adjust from 3% to 5%.

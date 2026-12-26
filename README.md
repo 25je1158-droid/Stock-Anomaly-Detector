@@ -7,7 +7,7 @@ A production-ready anomaly detection system for stock market data using machine 
 This system detects abnormal trading patterns in stock market data by:
 1. Fetching historical stock data from Yahoo Finance
 2. Engineering statistical features (volatility, momentum, price changes)
-3. Training an Isolation Forest model to identify outliers
+3. Comparing unsupervised anomaly detectors against known event dates
 4. Streaming data through Redis for scalability
 5. Exposing results via a REST API with comprehensive endpoints
 
@@ -30,7 +30,7 @@ Data Layer → Processing Layer → Output Layer
 **Data Flow**:
 1. **Data Fetcher** (`data/fetcher.py`): Downloads OHLCV data with retry logic
 2. **Feature Engineering** (`detector/anomaly.py`): Computes rolling statistics and z-scores
-3. **Anomaly Detection**: Trains Isolation Forest model
+3. **Anomaly Detection**: Runs the configured detector; compare candidates with `detector.compare_models`
 4. **Stream Producer** (`stream/producer.py`): Sends data to Redis Streams (simulation)
 5. **REST API** (`api/main.py`): Serves anomalies via HTTP endpoints with pagination/filtering
 
@@ -209,13 +209,11 @@ See `.env.example` for full list.
 - **Daily Spread**: Captures sudden volatility spikes (unusual trading ranges)
 - **Z-Score**: Identifies prices far from normal behavior
 - **Volume + Price Change**: Multi-dimensional anomaly detection
-- **Isolation Forest handles multicollinearity** better than simple z-score thresholds
 
-### ML Model
-- ✅ **Isolation Forest**: Unsupervised anomaly detection (no labeled data needed)
-- ✅ **3% contamination rate**: Tunes sensitivity (adjustable via config)
-- ✅ **Anomaly scores**: Quantifies abnormality (lower = more anomalous)
-- ✅ **Deterministic** (random_state=42): Reproducible results
+### ML Models
+- **Isolation Forest**, **Local Outlier Factor**, and **One-Class SVM** are compared by `python -m detector.compare_models`.
+- The benchmark trains on dates before a chronological cutoff and reports precision, recall, F1, false positives, and missed event dates on later data.
+- The production detector remains Isolation Forest by default; change that only after reviewing a fresh comparison and the tradeoffs for the intended use.
 
 ### API Endpoints
 
@@ -277,11 +275,11 @@ pytest tests/ --cov=detector --cov=api --cov=data
 
 ## 🔑 Key Design Decisions
 
-### 1. **Isolation Forest over Z-Score**
-- **Z-Score alone**: Simple statistical threshold but ignores feature correlations
-- **Isolation Forest**: Handles multi-dimensional anomalies, catches patterns z-score misses
-- **Tradeoff**: Slightly more complex but significantly better detection accuracy
-- **Example**: A single high-volume day is flagged by z-score; isolation forest catches the day with unusual price + volume + spread combination
+### 1. **How the anomaly detector is selected**
+- The production path currently uses Isolation Forest as a baseline, not because it has been proven best.
+- Run `python -m detector.compare_models` to compare Isolation Forest, Local Outlier Factor, and One-Class SVM on a chronological holdout.
+- The report ranks candidates by F1 and includes precision, recall, false positives, and missed event dates. Tune the decision to the cost of missed events versus false alarms rather than recall alone.
+- The event CSV contains known event dates, not verified labels for every trading day. Unlisted days are treated as normal, so these metrics are a proxy and should not be presented as definitive market-anomaly accuracy.
 
 ### 2. **Redis Streams over Simple Queue**
 - **Queue (RabbitMQ, Celery)**: Single-consumer, destructive reads—if detector crashes, data is lost
@@ -300,10 +298,10 @@ pytest tests/ --cov=detector --cov=api --cov=data
 - **Exponential backoff**: Graceful degradation (1s → 2s → 4s delays), gives remote service time to recover
 - **Tradeoff**: Slower recovery but prevents cascading failures
 
-### 5. **Isolation Forest Contamination = 3%**
-- **Domain knowledge**: Historical analysis shows ~3% of trading days have unusual characteristics
-- **Tunable via config**: Can adjust for different market regimes (e.g., 5% during earnings season)
-- **Tradeoff**: Fixed rate might miss cluster anomalies; dynamic adjustment requires market regime detection
+### 5. **Default Contamination = 3%**
+- This is a configurable starting point, not a measured anomaly prevalence.
+- The comparison command accepts `--contamination` so sensitivity can be checked consistently across candidates.
+- A fixed rate may not fit every market regime; interpret holdout precision and recall before adjusting production settings.
 
 ### 6. **20-Day Rolling Window**
 - **Too short (5 days)**: Noise, seasonal patterns not captured
@@ -333,7 +331,7 @@ pytest tests/ --cov=detector --cov=api --cov=data
 - **Tradeoff**: Extra file but enables environment switching (dev/test/prod)
 
 ### 11. **Model Comparison Methodology**
-Z-Score achieved highest recall (56.2%) on the 48-row validation sample. However this reflects a known limitation — Isolation Forest and LOF require sufficient data to model normal behavior accurately. On the full 483-day dataset, Isolation Forest correctly identifies real market events including the April 2025 tariff crash and August 2024 carry trade unwind with a more calibrated anomaly boundary. Z-Score was retained as a baseline comparison metric.
+Run `python -m detector.compare_models` to compare the three detectors. The command uses five years of AAPL history by default so the known 2024–2025 event dates are covered; it fits scalers and models only on dates before the default 2025-01-01 cutoff, then reports metrics on later dates. The report's ranking is reproducible for a given downloaded dataset and parameters, but event-date labels are weak labels: every unlisted trading day is counted as normal, and known events are not guaranteed to be anomalies in the stock data. The comparison is evidence for choosing a candidate, not proof of ground-truth accuracy.
 ---
 
 ## 🔍 Improvements Made
