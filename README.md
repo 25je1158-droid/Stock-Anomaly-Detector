@@ -362,6 +362,6 @@ Run `python -m detector.compare_models` to compare the three detectors. The comm
 - **Data**: pandas, numpy
 - **Streaming**: Redis Streams
 - **API**: FastAPI + Uvicorn
-- **Testing**: pytest + fixtures
+- **Testing** pytest + fixtures
 - **Config**: python-dotenv
 - **Data Source**: yfinance
