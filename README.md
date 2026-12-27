@@ -1,8 +1,7 @@
-# Stock Anomaly Detector
+﻿# Stock Anomaly Detector
 
 Flags unusual trading days in AAPL daily data. Historical days are replayed through Redis Streams, scored by a consumer and served by FastAPI.
 
-**Project roadmap:** See [ROADMAP.md](ROADMAP.md) for milestones through May 2028, the June 2027 India/NIFTY 50 project requirements, and study plan.
 
 ## Result
 Fit on data before 2024, model chosen on 2024, tested on 2025 onwards.
