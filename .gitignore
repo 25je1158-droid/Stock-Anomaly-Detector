@@ -40,3 +40,5 @@ Thumbs.db
 # Logs and local runtime output
 logs/
 *.log
+
+models/

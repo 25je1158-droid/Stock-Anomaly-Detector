@@ -70,64 +70,19 @@ class StatusResponse(BaseModel):
 
 
 def parse_log_safely() -> List[dict]:
-    """
-    Safely parse anomalies log file with error handling
-    Returns list of anomaly records
-    """
-    anomalies = []
-    
-    if not Path(Config.LOG_FILE).exists():
-        logger.warning(f"Log file not found: {Config.LOG_FILE}")
-        return anomalies
-    
-    try:
-        with open(Config.LOG_FILE, 'r') as f:
-            for line_num, line in enumerate(f, 1):
-                try:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    
-                    parts = line.split(' | ')
-                    
-                    if len(parts) < 7:
-                        logger.warning(f"Line {line_num}: Invalid format (expected 7 fields, got {len(parts)})")
-                        continue
-                    
-                    # Parse each field with validation
-                    try:
-                        detected_at = parts[0]
-                        timestamp = parts[1]
-                        close = float(parts[2].split('=')[1])
-                        spread = float(parts[3].split('=')[1])
-                        z_score = float(parts[4].split('=')[1])
-                        score = float(parts[5].split('=')[1])
-                        change_pct = float(parts[6].split('=')[1])
-                        
-                        anomalies.append({
-                            "detected_at": detected_at,
-                            "timestamp": timestamp,
-                            "close": close,
-                            "spread": spread,
-                            "z_score": z_score,
-                            "score": score,
-                            "change_pct": change_pct
-                        })
-                    except (ValueError, IndexError) as e:
-                        logger.warning(f"Line {line_num}: Failed to parse values - {str(e)}")
-                        continue
-                        
-                except Exception as e:
-                    logger.error(f"Line {line_num}: Unexpected error - {str(e)}")
-                    continue
-                    
-    except IOError as e:
-        logger.error(f"Failed to read log file: {str(e)}")
-        raise HTTPException(status_code=500, detail="Failed to read anomaly log")
-    except Exception as e:
-        logger.error(f"Unexpected error reading log: {str(e)}")
-        raise HTTPException(status_code=500, detail="Internal server error")
-    
+    """Read alerts written by stream/consumer.py, skipping malformed lines."""
+    path = Path(Config.LOG_DIR) / "anomalies.jsonl"
+    if not path.exists():
+        return []
+    anomalies, skipped = [], 0
+    with open(path) as f:
+        for line in f:
+            try:
+                anomalies.append(AnomalyRecord(**json.loads(line)).model_dump())
+            except (ValueError, TypeError):
+                skipped += 1
+    if skipped:
+        logger.warning(f"Skipped {skipped} malformed lines")
     return anomalies
 
 
