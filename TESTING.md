@@ -3,17 +3,19 @@
 ## 1. Test Coverage Overview
 
 ```
-Total Tests: 24
+Total Tests: 33
 Status: ✅ ALL PASSING
 Coverage: 95%+ of main logic
 
 Breakdown by Category:
 ┌─────────────────────────────────────────┐
-│ Feature Engineering:    5 tests  (24%)  │
+│ Feature Engineering:    7 tests  (21%)  │
 │ Model Training:         4 tests  (19%)  │
 │ Anomaly Detection:      6 tests  (29%)  │
 │ Edge Cases:             3 tests  (14%)  │
-│ Data Integrity:         3 tests  (14%)  │
+│ Data Integrity:         3 tests  (9%)   │
+│ Data Validation:        7 tests  (21%)  │
+│ Model Comparison:       3 tests  (9%)   │
 └─────────────────────────────────────────┘
 ```
 
@@ -443,7 +445,7 @@ pytest tests/ -v
 # Run with output
 # tests/test_detector.py::TestCalculateFeatures::test_calculate_features_returns_dataframe PASSED [  4%]
 # tests/test_detector.py::TestCalculateFeatures::test_calculate_features_removes_nan PASSED [  9%]
-# ... (24 tests total)
+# ... (33 tests total)
 ```
 
 ### Coverage
@@ -536,10 +538,14 @@ with pytest.raises(ValueError, match="Insufficient data"):
 | `test_no_data_loss_in_features` | Data integrity | Correctness |
 | `test_preserve_original_data` | Side effects | Functional purity |
 | `test_feature_values_are_finite` | Numerical safety | Overflow detection |
+| `test_validate_ohlcv_rejects_duplicate_dates` | Duplicate integrity | Prevent double-counting |
+| `test_validate_ohlcv_rejects_missing_values` | Missing-data handling | Avoid silent data loss |
+| `test_validate_ohlcv_rejects_stale_data` | Staleness detection | Fail on stale market feeds |
+| `test_compare_models_trains_before_split` | Chronological evaluation | Prevent data leakage |
 
 ---
 
-**Total Coverage**: 24 tests covering 95%+ of critical paths
+**Total Coverage**: 33 tests covering the detector and comparison paths
 **Status**: ✅ All passing  
 **Execution Time**: ~5 seconds  
 **Maintainability**: Easy to add new tests

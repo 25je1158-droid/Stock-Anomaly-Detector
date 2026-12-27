@@ -3,6 +3,7 @@ Improved data fetcher with error handling and logging
 """
 import yfinance as yf
 import pandas as pd
+import numpy as np
 import time
 import logging
 from typing import Optional
@@ -10,6 +11,59 @@ from typing import Optional
 # Setup logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+REQUIRED_OHLCV_COLUMNS = ['Open', 'High', 'Low', 'Close', 'Volume']
+
+
+def validate_ohlcv(
+    df: pd.DataFrame,
+    *,
+    as_of: Optional[pd.Timestamp] = None,
+    max_stale_days: int = 5,
+) -> pd.DataFrame:
+    """Validate and normalize a single-stock OHLCV DataFrame."""
+    if df is None or df.empty:
+        raise ValueError("No OHLCV data available")
+    if not isinstance(df.index, pd.DatetimeIndex):
+        raise ValueError("DataFrame index must contain dates")
+
+    missing = [column for column in REQUIRED_OHLCV_COLUMNS if column not in df.columns]
+    if missing:
+        raise ValueError(f"Missing columns: {missing}")
+
+    result = df.loc[:, REQUIRED_OHLCV_COLUMNS].copy()
+    result = result.sort_index()
+    if result.index.has_duplicates:
+        raise ValueError("OHLCV data contains duplicate dates")
+    if result.isna().any().any():
+        raise ValueError("OHLCV data contains missing values")
+    if not np.isfinite(result.to_numpy(dtype=float)).all():
+        raise ValueError("OHLCV values must be finite")
+
+    numeric = result.astype(float)
+    if (numeric <= 0).iloc[:, :4].any().any():
+        raise ValueError("OHLC values must be positive")
+    if (numeric['Volume'] < 0).any():
+        raise ValueError("Volume cannot be negative")
+    if (numeric['High'] < numeric[['Open', 'Low', 'Close']].max(axis=1)).any():
+        raise ValueError("High price is inconsistent with OHLC values")
+    if (numeric['Low'] > numeric[['Open', 'High', 'Close']].min(axis=1)).any():
+        raise ValueError("Low price is inconsistent with OHLC values")
+
+    if as_of is not None:
+        as_of = pd.Timestamp(as_of)
+        latest = pd.Timestamp(result.index.max())
+        if as_of.tzinfo is not None:
+            as_of = as_of.tz_localize(None)
+        if latest.tzinfo is not None:
+            latest = latest.tz_localize(None)
+        if (as_of.normalize() - latest.normalize()).days > max_stale_days:
+            raise ValueError(
+                f"OHLCV data is stale: latest date is {latest.date()}, "
+                f"as-of date is {as_of.date()}"
+            )
+
+    return numeric
 
 
 def fetch_historical_data(
@@ -64,19 +118,7 @@ def fetch_historical_data(
             if missing_cols:
                 raise ValueError(f"Missing columns in data: {missing_cols}")
             
-            df = df[required_cols]
-            
-            # Remove NaN rows
-            initial_len = len(df)
-            df = df.dropna()
-            dropped = initial_len - len(df)
-            
-            if dropped > 0:
-                logger.warning(f"Dropped {dropped} rows with NaN values")
-            
-            # Validate data
-            if len(df) == 0:
-                raise ValueError(f"No valid data available for {ticker}")
+            df = validate_ohlcv(df)
             
             # Check for all-zero volumes
             if (df['Volume'] == 0).all():

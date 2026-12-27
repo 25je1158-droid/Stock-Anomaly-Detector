@@ -11,19 +11,19 @@ It analyzes 2 years of stock data, engineers 5 statistical features,
 uses Isolation Forest as a baseline, and compares it with two other
 unsupervised models on a chronological holdout. It serves results via
 a REST API with 8 endpoints. The system has
-24 unit tests and handles edge cases like missing data gracefully."
+33 unit tests and handles edge cases like missing data gracefully."
 ```
 
 ### Medium Version (1 minute)
 ```
-"I created a production-grade anomaly detection system for stock markets.
+"I created a stock-anomaly detection system while learning to build a production-style ML workflow.
 The challenge was detecting unusual trading patterns in multi-dimensional data.
 
 SOLUTION:
 - Engineered 5 features: daily spread, rolling statistics, z-scores, price change %
 - Used Isolation Forest as a baseline and added a holdout comparison with LOF and One-Class SVM
 - Built a FastAPI REST API with 8 endpoints for querying results
-- Added comprehensive error handling and 24 unit tests (100% passing)
+- Added data validation and 33 unit tests (100% passing)
 
 RESULTS:
 - Flags a configurable fraction of days; 3% is a starting point, not measured prevalence
@@ -43,7 +43,7 @@ PROBLEM:
 Detecting anomalies in stock data is hard because:
 - Prices have multiple correlated features (volume, volatility, momentum)
 - Simple statistical thresholds (like z-score) miss these correlations
-- Requires production-grade error handling and monitoring
+- Requires measured error handling and monitoring as the system moves toward production
 
 MY APPROACH:
 1. Data Engineering: Fetched 2 years of AAPL data (~500 trading days)
@@ -69,7 +69,7 @@ MY APPROACH:
 5. Production Readiness:
    - FastAPI with 8 endpoints (health, anomalies, filtering, stats)
    - Redis Streams for future real-time processing
-   - Comprehensive testing: 24 unit tests covering edge cases
+   - Comprehensive testing: 33 unit tests covering edge cases
    - Structured error handling and logging throughout
 
 CHALLENGES & SOLUTIONS:
@@ -246,7 +246,7 @@ SCALING:
    - Code: config.MAX_RETRIES = 3
 
 TESTING STRATEGY:
-- 24 unit tests covering all paths
+- 33 unit tests covering all paths
 - Fixtures for repeatable test data
 - 100% passing
 
@@ -262,7 +262,7 @@ This shows robustness to real-world conditions."
 "Looking back, I'd improve in these areas:
 
 1. TESTING
-   Current: 24 unit tests
+   Current: 33 unit tests
    Better: Add integration tests + end-to-end tests
    Benefit: Catch interactions between components
 
@@ -586,7 +586,7 @@ LAYER 5: LOGGING
 
 TESTING:
 ├─ Unit tests for each error path
-├─ 24 tests, all passing
+├─ 33 tests, all passing
 ├─ Coverage of edge cases
 └─ CI/CD catches regressions
 
@@ -602,7 +602,7 @@ WEEK 1-2: Know Your Project
 - [ ] Memorize 2-minute pitch
 - [ ] Practice 1-minute explanation
 - [ ] Know every function name
-- [ ] Understand all 24 tests
+- [ ] Understand all 33 tests
 
 WEEK 3-4: Prepare Answers
 - [ ] Write out Q1-Q10 answers
@@ -667,7 +667,7 @@ After they ask you questions, ask them:
    ✅ DO: "At 1M records, I'd switch to Spark for distributed processing"
 
 ❌ DON'T: Say you tested manually
-   ✅ DO: "I have 24 automated unit tests"
+   ✅ DO: "I have 33 automated unit tests"
 
 ❌ DON'T: Ignore error cases
    ✅ DO: "I handle 6 edge cases with specific validations"

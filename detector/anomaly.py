@@ -1,8 +1,6 @@
 """
 Improved anomaly detection module with error handling and logging
 """
-import redis
-import json
 import pandas as pd
 import numpy as np
 from sklearn.ensemble import IsolationForest
@@ -35,12 +33,31 @@ def calculate_features(df: pd.DataFrame) -> pd.DataFrame:
     """
     try:
         df = df.copy()
-        
-        # Validate input
+
+        if not isinstance(df.index, pd.DatetimeIndex):
+            raise ValueError("DataFrame index must contain dates")
+        if df.index.has_duplicates:
+            raise ValueError("DataFrame contains duplicate dates")
+
         required_cols = ['Open', 'High', 'Low', 'Close', 'Volume']
         missing_cols = [col for col in required_cols if col not in df.columns]
         if missing_cols:
             raise ValueError(f"Missing required columns: {missing_cols}")
+
+        if df[required_cols].isna().any().any():
+            logger.warning("Missing OHLCV values found, dropping affected rows")
+            df = df.dropna(subset=required_cols)
+
+        values = df[required_cols].to_numpy(dtype=float)
+        if not np.isfinite(values).all():
+            raise ValueError("OHLCV values must be finite")
+        if (df['Volume'] < 0).any():
+            raise ValueError("Volume cannot be negative")
+        if ((df['Open'] <= 0) | (df['High'] <= 0) | (df['Low'] <= 0) | (df['Close'] <= 0)).any():
+            raise ValueError("OHLC values must be positive")
+        if ((df['High'] < df[['Open', 'Close', 'Low']].max(axis=1)) |
+                (df['Low'] > df[['Open', 'Close', 'High']].min(axis=1))).any():
+            raise ValueError("High/Low values are inconsistent with OHLC values")
         
         # Calculate features
         df['daily_spread'] = df['High'] - df['Low']
@@ -48,7 +65,8 @@ def calculate_features(df: pd.DataFrame) -> pd.DataFrame:
         df['rolling_std'] = df['Close'].rolling(window=Config.ROLLING_WINDOW).std()
         df['z_score'] = (df['Close'] - df['rolling_mean']) / df['rolling_std']
         df['price_change_pct'] = df['Close'].pct_change(fill_method=None)
-        
+
+        df.replace([np.inf, -np.inf], np.nan, inplace=True)
         initial_len = len(df)
         df.dropna(inplace=True)
         dropped = initial_len - len(df)
@@ -79,10 +97,12 @@ def train_detector(df: pd.DataFrame) -> IsolationForest:
         # Validate data
         if len(features) < 10:
             raise ValueError("Insufficient data for training (need at least 10 rows)")
-        
+
         if features.isna().any().any():
             logger.warning("NaN values found in features, dropping rows")
             features = features.dropna()
+        if not np.isfinite(features.to_numpy(dtype=float)).all():
+            raise ValueError("Training features must be finite")
         
         model = IsolationForest(
             contamination=Config.ISOLATION_FOREST_CONTAMINATION,
@@ -181,67 +201,6 @@ def log_anomalies(df: pd.DataFrame) -> int:
         raise
 
 
-def connect_redis(max_retries: int = 3) -> redis.Redis:
-    """
-    Connect to Redis with retry logic
-    
-    Args:
-        max_retries: Number of connection attempts
-        
-    Returns:
-        Redis connection object
-        
-    Raises:
-        ConnectionError if all retries fail
-    """
-    for attempt in range(max_retries):
-        try:
-            r = redis.Redis(
-                host=Config.REDIS_HOST,
-                port=Config.REDIS_PORT,
-                decode_responses=True,
-                socket_connect_timeout=5
-            )
-            r.ping()
-            logger.info(f"Connected to Redis at {Config.REDIS_HOST}:{Config.REDIS_PORT}")
-            return r
-        except redis.ConnectionError as e:
-            logger.warning(f"Redis connection attempt {attempt + 1}/{max_retries} failed: {str(e)}")
-            if attempt == max_retries - 1:
-                raise ConnectionError(f"Failed to connect to Redis after {max_retries} attempts")
-            continue
-
-
-def read_stream(r: redis.Redis, stream_name: str, batch_size: int = 100) -> pd.DataFrame:
-    """
-    Read data from Redis stream and convert to DataFrame
-    
-    Args:
-        r: Redis connection
-        stream_name: Name of the stream
-        batch_size: Number of records to read
-        
-    Returns:
-        DataFrame with stream data
-    """
-    try:
-        messages = r.xrange(stream_name, count=batch_size)
-        
-        if not messages:
-            logger.warning(f"No messages found in stream: {stream_name}")
-            return pd.DataFrame()
-        
-        data = []
-        for msg_id, msg_data in messages:
-            data.append(msg_data)
-        
-        df = pd.DataFrame(data)
-        logger.info(f"Read {len(df)} records from stream")
-        return df
-    
-    except Exception as e:
-        logger.error(f"Error reading from Redis stream: {str(e)}")
-        raise
 
 
 if __name__ == "__main__":

@@ -198,7 +198,7 @@ GET /anomalies/stats    # Statistical summary
 
 ### **3.6 Testing: Pytest**
 
-**Decision**: Comprehensive test coverage (24 tests)
+**Decision**: Comprehensive test coverage (33 tests)
 
 **Test Categories**:
 ```

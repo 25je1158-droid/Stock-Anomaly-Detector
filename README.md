@@ -1,6 +1,6 @@
 # Stock Market Anomaly Detection System
 
-A production-ready anomaly detection system for stock market data using machine learning, real-time streaming, and robust error handling.
+A learning project building toward real-time stock anomaly detection. The current system analyzes historical data; the roadmap stages reliable daily NSE batch processing before intraday streaming.
 
 ## 📊 What It Does
 
@@ -8,10 +8,12 @@ This system detects abnormal trading patterns in stock market data by:
 1. Fetching historical stock data from Yahoo Finance
 2. Engineering statistical features (volatility, momentum, price changes)
 3. Comparing unsupervised anomaly detectors against known event dates
-4. Streaming data through Redis for scalability
+4. Simulating a Redis stream producer as preparation for a later intraday stage
 5. Exposing results via a REST API with comprehensive endpoints
 
 **Use Case**: Identify unusual market behavior for regulatory monitoring, risk management, or trading signal generation.
+
+**Project roadmap**: See [ROADMAP.md](ROADMAP.md) for milestones through May 2028, June 2027 acceptance criteria for Indian equities, and the study plan.
 
 ---
 
@@ -57,10 +59,11 @@ Data Layer → Processing Layer → Output Layer
 │   └── main.py              # FastAPI endpoints with validation
 │
 ├── tests/
-│   └── test_detector.py     # Comprehensive pytest suite (60+ test cases)
+│   ├── test_detector.py     # Detector and feature tests
+│   ├── test_compare_models.py
+│   └── test_data_validation.py
 │
-└── logs/
-    └── anomalies.log        # Detected anomalies (auto-created)
+└── .gitignore               # Local/generated files excluded from Git
 ```
 
 ---
@@ -282,10 +285,10 @@ pytest tests/ --cov=detector --cov=api --cov=data
 - The event CSV contains known event dates, not verified labels for every trading day. Unlisted days are treated as normal, so these metrics are a proxy and should not be presented as definitive market-anomaly accuracy.
 
 ### 2. **Redis Streams over Simple Queue**
-- **Queue (RabbitMQ, Celery)**: Single-consumer, destructive reads—if detector crashes, data is lost
-- **Redis Streams**: Persistent, supports multiple consumers, replay capability, consumer groups
-- **Tradeoff**: Requires Redis infrastructure but enables resilience and audit trail
-- **Example**: Can replay last 1000 messages if detector fails mid-processing
+- **Daily batch stage**: Redis adds little for a few stocks producing one row per market day; use a scheduled script and persistent state.
+- **Redis Streams**: Kept as a later intraday preparation path, with persistent entries and replay capability.
+- **Tradeoff**: Adds infrastructure that is not required until intraday ingestion.
+- **Current status**: The Redis producer is a simulation, not a production real-time pipeline.
 
 ### 3. **Environment Variables for Configuration**
 - **Hardcoded config**: Not portable, security risk, requires code change to adjust parameters
@@ -323,7 +326,7 @@ pytest tests/ --cov=detector --cov=api --cov=data
 - **No tests**: Fast iteration but breaks easily, hard to refactor
 - **Comprehensive tests**: Slower initial setup but confident changes, easier onboarding
 - **Coverage areas**: Edge cases (NaN, single row), model reproducibility, error handling
-- **Tradeoff**: 60+ tests take time to write but prevent regressions
+- **Tradeoff**: 33 tests take time to write but prevent regressions
 
 ### 10. **Separate Config Module**
 - **Scattered config**: Hard to change, inconsistent defaults
@@ -339,7 +342,7 @@ Run `python -m detector.compare_models` to compare the three detectors. The comm
 | Issue | Solution | Impact |
 |-------|----------|--------|
 | Hardcoded configuration | Environment variables + config.py | Portable, secure, flexible |
-| No test coverage | 60+ unit tests with fixtures | Regression prevention, confidence |
+| No test coverage | 33 unit tests with fixtures | Regression prevention, confidence |
 | Poor error handling | Try-except blocks, logging, retries | Production-ready reliability |
 | Bloated dependencies | Cleaned from 70 → 12 packages | Smaller images, fewer vulnerabilities |
 | Weak API validation | Pydantic models | Type safety, auto-docs |

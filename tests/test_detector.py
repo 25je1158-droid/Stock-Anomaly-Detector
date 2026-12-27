@@ -37,8 +37,14 @@ def sample_data_with_anomaly():
     
     # Inject anomalies: extreme spike at indices 20, 50, 80
     df.loc[df.index[20], 'Close'] = 500  # Price spike
+    df.loc[df.index[20], 'Open'] = 500
+    df.loc[df.index[20], 'High'] = 510
+    df.loc[df.index[20], 'Low'] = 490
     df.loc[df.index[50], 'Volume'] = 50000000  # Volume spike
     df.loc[df.index[80], 'Close'] = 50  # Price crash
+    df.loc[df.index[80], 'Open'] = 50
+    df.loc[df.index[80], 'High'] = 55
+    df.loc[df.index[80], 'Low'] = 45
     
     return df
 
@@ -50,6 +56,18 @@ class TestCalculateFeatures:
         """Test that calculate_features returns a DataFrame"""
         result = calculate_features(sample_data)
         assert isinstance(result, pd.DataFrame)
+
+    def test_calculate_features_rejects_duplicate_dates(self, sample_data):
+        duplicate = pd.concat([sample_data, sample_data.iloc[[0]]])
+
+        with pytest.raises(ValueError, match="duplicate dates"):
+            calculate_features(duplicate)
+
+    def test_calculate_features_rejects_negative_volume(self, sample_data):
+        sample_data.loc[sample_data.index[0], "Volume"] = -1
+
+        with pytest.raises(ValueError, match="Volume cannot be negative"):
+            calculate_features(sample_data)
     
     def test_calculate_features_removes_nan(self, sample_data):
         """Test that NaN values are removed"""
