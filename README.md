@@ -10,6 +10,28 @@ so the baseline is used.
 On test, its top 20 days included 7 of 19 event days. It raised 14 alerts,
 6 of them on event days.
 
+See the full working in [the walkthrough notebook](notebooks/walkthrough.ipynb).
+
+## How it works
+    Yahoo Finance -> producer -> Redis Stream -> consumer -> anomalies.jsonl -> FastAPI
+
+- **Features:** daily range / close, daily return, 20-day price z-score,
+  volume / previous 20-day average.
+- **Baseline used:** a day scores high if its return or volume is far from
+  the training average. It uses two of the four features.
+- **Threshold:** set on training data at its most unusual 3% of days.
+- **Restarts:** unacknowledged messages are retried.
+
+## Layout
+    data/       price download and event labels
+    detector/   features and model selection
+    stream/     Redis producer and consumer
+    api/        endpoints for reading alerts
+
+## Requirements
+Python 3, a Redis server on localhost:6379 (for example
+`docker run -d -p 6379:6379 redis:latest`) and internet access.
+
 ## Run
     pip install -r requirements.txt
     python -m detector.select_model
