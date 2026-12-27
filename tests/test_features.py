@@ -17,10 +17,13 @@ def fake_prices(n=60):
 def test_features_do_not_use_future_data():
     original = fake_prices()
     changed = original.copy()
-
-    # TODO 1: multiply every column of the LAST row in `changed` by 10
+    changed.iloc[-1] = changed.iloc[-1] * 10
 
     before = make_features(original)
     after = make_features(changed)
 
-    # TODO 2: assert that FEATURES match for every row except the last
+    changed_day = original.index[-1]
+    pd.testing.assert_frame_equal(
+        before[FEATURES].drop(changed_day, errors="ignore"),
+        after[FEATURES].drop(changed_day, errors="ignore"),
+    )
