@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Stock Anomaly Detector API",
-    description="Real-time anomaly detection for stock market data",
+    description="Anomaly detection on replayed daily stock data",
     version="1.0.0"
 )
 
