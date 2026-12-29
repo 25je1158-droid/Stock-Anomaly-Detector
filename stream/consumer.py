@@ -67,6 +67,7 @@ def consume(r, bundle, stream=Config.REDIS_STREAM_NAME, idle_exit=False):
         if not messages:
             if last == "0":
                 last = ">"
+                logger.info("Waiting for new messages (Ctrl+C to stop)")
             elif idle_exit:
                 return
             continue
